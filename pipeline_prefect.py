@@ -147,6 +147,7 @@ def verify_dependencies():
         "pandas",
         "scikit-learn",
         "joblib",
+        "mlflow",
         "prefect",
         "black",
         "flake8",
@@ -181,9 +182,19 @@ def prepare():
     return ml.prepare_data(DATA, "target")
 
 
-@task(name="Entrainement du modele")
-def train_model(x_train, y_train):
-    return ml.train_model(x_train, y_train)
+@task(name="Entrainement et suivi MLflow")
+def train_model(x_train, y_train, x_test, y_test):
+    model, metrics = ml.train_and_log(
+        x_train,
+        y_train,
+        x_test,
+        y_test,
+    )
+    get_run_logger().info(
+        "MLflow run completed. Accuracy: %.4f",
+        metrics["accuracy"],
+    )
+    return model
 
 
 @task(name="Sauvegarde du modele")
@@ -229,8 +240,8 @@ def docker_flow():
 
 @flow(name="train", log_prints=True)
 def train_flow():
-    x_train, _, y_train, _ = prepare()
-    model = train_model(x_train, y_train)
+    x_train, x_test, y_train, y_test = prepare()
+    model = train_model(x_train, y_train, x_test, y_test)
     return save(model)
 
 
@@ -249,7 +260,7 @@ def all_flow(sync_git: bool = False):
         retrieve_project()
     code_flow()
     x_train, x_test, y_train, y_test = prepare()
-    model = train_model(x_train, y_train)
+    model = train_model(x_train, y_train, x_test, y_test)
     save(model)
     metrics = evaluate(model, x_test, y_test)
     prediction(model, x_test.iloc[:1])

@@ -6,11 +6,13 @@ from model_pipeline import (
     predict,
     prepare_data,
     save_model,
+    train_and_log,
     train_model,
 )
 
 __all__ = [
     "prepare_data",
+    "train_and_log",
     "train_model",
     "save_model",
     "load_model",

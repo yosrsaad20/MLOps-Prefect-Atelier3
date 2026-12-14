@@ -1,12 +1,17 @@
 from pathlib import Path
 
 import joblib
+import mlflow
+import mlflow.sklearn
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+mlflow.set_tracking_uri("http://localhost:5000")
+mlflow.set_experiment("Iris Docker Atelier")
 
 
 def prepare_data(data="iris.csv", target="target"):
@@ -21,7 +26,10 @@ def prepare_data(data="iris.csv", target="target"):
 
 
 def train_model(x_train, y_train):
-    model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(max_iter=1000),
+    )
     return model.fit(x_train, y_train)
 
 
@@ -38,11 +46,42 @@ def load_model(path):
 
 def evaluate_model(model, x_test, y_test):
     predictions = model.predict(x_test)
+    accuracy = float(accuracy_score(y_test, predictions))
+    report = classification_report(
+        y_test,
+        predictions,
+        zero_division=0,
+    )
+
     return {
-        "accuracy": float(accuracy_score(y_test, predictions)),
-        "report": classification_report(y_test, predictions, zero_division=0),
+        "accuracy": accuracy,
+        "report": report,
     }
 
 
 def predict(model, features):
     return model.predict(features).tolist()
+
+
+def train_and_log(x_train, y_train, x_test, y_test):
+    with mlflow.start_run(run_name="Iris_Logistic_Regression"):
+        mlflow.log_param("model_type", "LogisticRegression")
+        mlflow.log_param("max_iter", 1000)
+        mlflow.log_param("test_size", 0.2)
+        mlflow.log_param("random_state", 42)
+
+        model = train_model(x_train, y_train)
+        metrics = evaluate_model(model, x_test, y_test)
+
+        mlflow.log_metric("accuracy", metrics["accuracy"])
+
+        report_path = Path("classification_report.txt")
+        report_path.write_text(metrics["report"], encoding="utf-8")
+        mlflow.log_artifact(str(report_path))
+
+        mlflow.sklearn.log_model(
+            model,
+            name="iris-model",
+        )
+
+        return model, metrics

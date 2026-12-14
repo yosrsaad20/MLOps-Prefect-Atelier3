@@ -6,3 +6,7 @@ models/
 venv/
 mlruns/
 mlflow.db
+
+# Temporary files and generated reports
+*.backup
+classification_report.txt
