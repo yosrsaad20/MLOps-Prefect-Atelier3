@@ -2,6 +2,9 @@ import argparse
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
+import time
+import urllib.request
+import json
 
 from prefect import flow, get_run_logger, task
 
@@ -11,6 +14,10 @@ ROOT = Path(__file__).resolve().parent
 FILES = ["main.py", "model_pipeline.py", "pipeline_prefect.py"]
 DATA = str(ROOT / "iris.csv")
 MODEL = str(ROOT / "models/model.joblib")
+DOCKER_IMAGE = "iris-fastapi:1.0"
+DOCKER_HUB_IMAGE = "yosrsaad/iris-fastapi:1.0"
+CONTAINER_NAME = "iris-api"
+API_URL = "http://localhost:8000/predict"
 
 
 def run_command(*args):
@@ -23,6 +30,101 @@ def run_command(*args):
         text=True,
     )
     get_run_logger().info(result.stdout + result.stderr)
+
+
+@task(name="Construction de l'image Docker")
+def build_docker_image():
+    result = subprocess.run(  # nosec B603, B607
+        ["docker", "build", "-t", DOCKER_IMAGE, "."],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    get_run_logger().info(result.stdout + result.stderr)
+    return DOCKER_IMAGE
+
+
+@task(name="Publication sur Docker Hub")
+def push_docker_image():
+    subprocess.run(  # nosec B603, B607
+        ["docker", "tag", DOCKER_IMAGE, DOCKER_HUB_IMAGE],
+        cwd=ROOT,
+        check=True,
+    )
+
+    result = subprocess.run(  # nosec B603, B607
+        ["docker", "push", DOCKER_HUB_IMAGE],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    get_run_logger().info(result.stdout + result.stderr)
+    return DOCKER_HUB_IMAGE
+
+
+@task(name="Deploiement du conteneur Docker")
+def deploy_docker_container():
+    subprocess.run(  # nosec B603, B607
+        ["docker", "rm", "-f", CONTAINER_NAME],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    result = subprocess.run(  # nosec B603, B607
+        [
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            CONTAINER_NAME,
+            "-p",
+            "8000:8000",
+            DOCKER_IMAGE,
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    get_run_logger().info("Container ID: %s", result.stdout.strip())
+    return result.stdout.strip()
+
+
+@task(name="Test de l'API Docker")
+def test_docker_api():
+    payload = {
+        "sepal_length": 5.1,
+        "sepal_width": 3.5,
+        "petal_length": 1.4,
+        "petal_width": 0.2,
+    }
+
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        API_URL,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    for attempt in range(10):
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:  # nosec B310
+                result = json.loads(response.read().decode("utf-8"))
+
+            get_run_logger().info("API test successful: %s", result)
+            return result
+
+        except Exception:
+            if attempt == 9:
+                raise
+            time.sleep(2)
 
 
 @task(name="Recuperation du projet Git")
@@ -115,6 +217,14 @@ def code_flow():
     quality_code()
     security_code()
     unit_tests()
+
+
+@flow(name="docker-deployment", log_prints=True)
+def docker_flow():
+    build_docker_image()
+    push_docker_image()
+    deploy_docker_container()
+    return test_docker_api()
 
 
 @flow(name="train", log_prints=True)

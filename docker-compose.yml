@@ -1,0 +1,38 @@
+
+services:
+  api:
+    image: iris-fastapi:1.0
+    container_name: iris-api
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  web:
+    image: iris-streamlit:1.0
+    container_name: iris-streamlit
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  mlflow:
+    image: iris-mlflow:1.0
+    container_name: iris-mlflow
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./:/mnt/c/Users/Lenovo/Desktop/MLOps_Prefect
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////mnt/c/Users/Lenovo/Desktop/MLOps_Prefect/mlflow.db
+      - --default-artifact-root
+      - file:///mnt/c/Users/Lenovo/Desktop/MLOps_Prefect/mlruns
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+    restart: unless-stopped
+
